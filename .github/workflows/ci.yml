@@ -40,6 +40,34 @@ jobs:
 
       - run: pnpm run build
 
+  # ADR-034 — o site empacotado para a Cloudflare, dentro do `workerd`. Nada é
+  # publicado: só empacota, sobe local e abre todas as páginas.
+  cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_PUBLIC_API_URL: https://api.playck.com.br
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec opennextjs-cloudflare build
+      - name: O endereço da API entrou no código, e o tamanho cabe
+        run: |
+          grep -rlF "$NEXT_PUBLIC_API_URL" .open-next/assets/_next/static | head -1 | grep .
+          pnpm exec wrangler deploy --dry-run | tee tamanho.txt
+          grep -q 'Total Upload' tamanho.txt
+      - name: Todas as páginas abrem no workerd
+        run: |
+          pnpm exec wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 40); do curl -s -m 5 -o /dev/null localhost:8787/login && break; sleep 1; done
+          node scripts/provar-worker.mjs http://127.0.0.1:8787 || { tail -60 worker.log; exit 1; }
+
   # SPEC-067/TASK-001 — os tipos gerados correspondem ao contrato FIXADO?
   #
   # Job proprio, e nao um passo do `build`, porque e pelo NOME que o ruleset o
